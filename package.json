@@ -1,0 +1,41 @@
+{
+  "name": "amaan",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Amaan - privacy-first school safety assistant (BCS 305 demo MVP)",
+  "type": "module",
+  "scripts": {
+    "postinstall": "npm install --prefix web --no-audit --no-fund",
+    "start": "concurrently -k -n broker,edge,api,web -c magenta,yellow,cyan,green \"npm:broker\" \"npm:edge\" \"npm:api\" \"npm:web\"",
+    "start:demo": "concurrently -k -n broker,edge,api,web -c magenta,yellow,cyan,green \"npm:broker\" \"npm:edge\" \"npm:api:demo\" \"npm:web\"",
+    "broker": "tsx broker/src/index.ts",
+    "edge": "tsx edge-simulator/src/index.ts",
+    "api": "tsx api-gateway/src/index.ts",
+    "api:demo": "tsx api-gateway/src/index.ts --demo",
+    "web": "npm run dev --prefix web",
+    "reset": "node -e \"for (const f of ['amaan.db','amaan.db-wal','amaan.db-shm']) require('fs').rmSync('data/'+f,{force:true});console.log('database removed - it will be re-seeded on next start')\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "aedes": "^1.2.0",
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^13.2.0",
+    "concurrently": "^10.0.7",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "mqtt": "^5.16.1",
+    "socket.io": "^4.8.4",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

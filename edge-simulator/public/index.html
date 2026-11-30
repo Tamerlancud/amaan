@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Amaan Edge Simulator</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --text:#f1f5f9; --muted:#94a3b8; --fight:#ef4444; --crowd:#f59e0b; --down:#8b5cf6; --ok:#22c55e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:17px; }
+  header { padding:20px 28px; border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; }
+  h1 { margin:0; font-size:26px; }
+  .tag { font-size:14px; color:var(--muted); }
+  main { padding:24px 28px; display:grid; grid-template-columns: minmax(0,3fr) minmax(0,2fr); gap:24px; }
+  @media (max-width:900px){ main { grid-template-columns:1fr; } }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:16px; }
+  .cam { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .cam h2 { margin:0 0 2px; font-size:20px; }
+  .cam .id { color:var(--muted); font-size:14px; margin-bottom:12px; }
+  .preview { height:80px; border-radius:8px; margin-bottom:12px; background:repeating-linear-gradient(45deg,#334155 0 10px,#2b3a50 10px 20px); display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:13px; text-align:center; }
+  button { width:100%; border:0; border-radius:8px; padding:11px; margin-top:8px; font-size:16px; font-weight:600; color:white; cursor:pointer; }
+  button:active { transform:scale(.98); }
+  .FIGHT { background:var(--fight); } .CROWDING { background:var(--crowd); color:#1c1917; } .PERSON_DOWN { background:var(--down); }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  label { display:block; color:var(--muted); font-size:15px; margin-bottom:6px; }
+  input[type=range] { width:100%; }
+  .conf { font-size:30px; font-weight:700; }
+  .privacy { margin-top:16px; padding:12px; border-radius:8px; background:#052e16; color:#bbf7d0; font-size:15px; }
+  pre { background:#020617; border-radius:8px; padding:12px; font-size:13px; overflow:auto; max-height:380px; margin:8px 0 0; white-space:pre-wrap; word-break:break-all; }
+  .sent { color:var(--ok); }
+  .pill { font-size:14px; font-weight:700; padding:4px 10px; border-radius:999px; background:#7f1d1d; color:#fecaca; }
+  .pill.ok { background:#14532d; color:#bbf7d0; }
+  #result { position:sticky; top:0; z-index:5; margin:0 28px; padding:12px 16px; border-radius:10px; font-size:17px; font-weight:600; display:none; }
+  #result.ok { display:block; background:#14532d; color:#dcfce7; }
+  #result.err { display:block; background:#7f1d1d; color:#fee2e2; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Amaan · Edge Simulator</h1>
+  <span class="pill" id="broker">Broker: checking…</span>
+  <span class="tag">Stands in for the camera's edge device. Video is analysed "on the camera"; only metadata is published to the broker.</span>
+</header>
+<div id="result"></div>
+<main>
+  <section>
+    <div class="grid" id="cams"></div>
+  </section>
+  <aside>
+    <div class="panel">
+      <label for="conf">Detection confidence</label>
+      <div class="conf" id="confVal">0.87</div>
+      <input id="conf" type="range" min="0.30" max="0.99" step="0.01" value="0.87" />
+      <div class="tag">Drop below ~0.70 to see the zone threshold (Strategy pattern) filter the event out.</div>
+      <div class="privacy">🔒 Payload = zone, cameraId, type, confidence, timestamp. No frames, images, faces, or video ever leave the device.</div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <label>Last published payloads (topic <code>amaan/edge/detection</code>)</label>
+      <pre id="log">Nothing sent yet.</pre>
+    </div>
+  </aside>
+</main>
+<script>
+  const TYPES = [['FIGHT','Simulate fight'],['CROWDING','Simulate crowding'],['PERSON_DOWN','Simulate person down']];
+  const conf = document.getElementById('conf');
+  const confVal = document.getElementById('confVal');
+  const log = document.getElementById('log');
+  const sent = [];
+  conf.oninput = () => (confVal.textContent = Number(conf.value).toFixed(2));
+
+  fetch('/cameras').then(r => r.json()).then(cams => {
+    const root = document.getElementById('cams');
+    for (const c of cams) {
+      const el = document.createElement('div');
+      el.className = 'cam';
+      el.innerHTML = `<h2>${c.zoneName}</h2><div class="id">${c.cameraId} · zone "${c.zone}"</div>
+        <div class="preview">on-device analysis<br/>(video never uploaded)</div>`;
+      for (const [type, label] of TYPES) {
+        const b = document.createElement('button');
+        b.className = type;
+        b.textContent = `${label} in ${c.zoneName}`;
+        b.onclick = () => simulate(c.cameraId, type);
+        el.appendChild(b);
+      }
+      root.appendChild(el);
+    }
+  });
+
+  const result = document.getElementById('result');
+  const brokerPill = document.getElementById('broker');
+  const THRESHOLDS_HINT = 'Canteen is STRICT: fight needs 0.80, crowding 0.90';
+
+  async function checkBroker() {
+    try {
+      const s = await (await fetch('/status')).json();
+      brokerPill.textContent = s.brokerConnected ? '● Broker connected' : '○ Broker NOT connected';
+      brokerPill.className = 'pill' + (s.brokerConnected ? ' ok' : '');
+    } catch {
+      brokerPill.textContent = '○ Edge simulator not running';
+      brokerPill.className = 'pill';
+    }
+  }
+  checkBroker();
+  setInterval(checkBroker, 2000);
+
+  function show(kind, text) {
+    result.className = kind;
+    result.textContent = text;
+    clearTimeout(show.t);
+    show.t = setTimeout(() => (result.className = ''), 8000);
+  }
+
+  async function simulate(cameraId, type) {
+    let res, ev;
+    try {
+      res = await fetch('/simulate', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ cameraId, type, confidence: Number(conf.value) }) });
+      ev = await res.json();
+    } catch (e) {
+      return show('err', '✗ Could not reach the edge simulator. Is "npm run start:demo" still running in the terminal?');
+    }
+    if (!res.ok) return show('err', '✗ ' + (ev.error || 'Failed with HTTP ' + res.status));
+    const low = cameraId === 'CAM-01' && ev.confidence < (type === 'CROWDING' ? 0.9 : 0.8);
+    show('ok', `✓ Sent ${type} from ${cameraId} at ${new Date(ev.timestamp).toLocaleTimeString()} (confidence ${ev.confidence}). ` +
+      (low ? `Note: below the Canteen threshold, so it will be filtered (${THRESHOLDS_HINT}).` : 'Now look at the Teacher window.'));
+    sent.unshift(ev);
+    log.innerHTML = sent.slice(0, 8).map((e, i) => `<span class="${i === 0 ? 'sent' : ''}">${JSON.stringify(e, null, 2)}</span>`).join('\n\n');
+  }
+</script>
+</body>
+</html>
